@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Concrete Curing Simulator (ACI 305R)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            background: #fff;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            text-align: center;
+            color: #2c3e50;
+        }
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .input-group {
+            display: flex;
+            flex-direction: column;
+        }
+        label {
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #34495e;
+        }
+        input, select {
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        .btn-primary {
+            width: 100%;
+            padding: 15px;
+            background-color: #2980b9;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-top: 10px;
+        }
+        .btn-primary:hover {
+            background-color: #3498db;
+        }
+        .btn-pdf {
+            width: 100%;
+            padding: 12px;
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-top: 15px;
+        }
+        .btn-pdf:hover {
+            background-color: #2ecc71;
+        }
+        #transition_div {
+            display: none;
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 15px;
+        }
+        .results {
+            margin-top: 30px;
+        }
+        .charts-container {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 30px;
+            margin-top: 30px;
+        }
+        #pdf_container {
+            background: #fff;
+            padding: 20px;
+            border-radius: 5px;
+            border: 1px solid #bdc3c7;
+            margin-top: 20px;
+        }
+        .log-box {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            line-height: 1.8;
+            color: #2c3e50;
+            /* حددنا الارتفاع والسكرول هنا */
+            height: 300px;
+            overflow-y: scroll;
+        }
+        .alert-danger { color: #c0392b; font-weight: bold; }
+        .alert-safe { color: #27ae60; font-weight: bold; }
+        .log-header { font-weight: bold; font-size: 16px; text-align: center; border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Smart Concrete Curing Simulator</h1>
+    <p style="text-align: center;">Dynamic 10-Day Curing Schedule & Evaporation Analysis (ACI 305R)</p>
+
+    <div class="form-grid">
+        <div class="input-group">
+            <label>Concrete Volume (m³):</label>
+            <input type="number" id="vol" value="50">
+        </div>
+        <div class="input-group">
+            <label>Exposed Surface Area (m²):</label>
+            <input type="number" id="area" value="100">
+        </div>
+        <div class="input-group">
+            <label>Wind Speed (km/h):</label>
+            <input type="number" id="wind" value="18">
+        </div>
+        <div class="input-group">
+            <label>Relative Humidity (%):</label>
+            <input type="number" id="humidity" value="13">
+        </div>
+    </div>
+
+    <div class="input-group">
+        <label>Construction Phase & Site Condition:</label>
+        <select id="phase" onchange="toggleTransitionDay()">
+            <option value="1">1. Fully Exposed (Continuous)</option>
+            <option value="2">2. Exposed -> Unroofed Walls Built (Windbreak Effect)</option>
+            <option value="3">3. Exposed -> Insulated / Covered with Curing Blanket</option>
+        </select>
+    </div>
+
+    <div id="transition_div" class="input-group">
+        <label id="transition_label">On which day will the transition occur? (e.g., 5):</label>
+        <input type="number" id="t_day" value="5" min="1" max="10">
+    </div>
+
+    <br>
+    <button class="btn-primary" onclick="runSimulation()">Run Simulation</button>
+
+    <div class="results" id="results_section" style="display:none;">
+        <h2>Analysis & Charts</h2>
+        
+        <div class="charts-container">
+            <canvas id="tempChart"></canvas>
+            <canvas id="evapChart"></canvas>
+        </div>
+
+        <h2>Monitoring Schedule</h2>
+        
+        <div id="pdf_container">
+            <div class="log-header">
+                10-Day Concrete Curing Schedule (8-Hour Intervals)<br>
+                <small>Generated by ProTrack Curing Module</small>
+            </div>
+            <div class="log-box" id="log_output"></div>
+        </div>
+
+        <button class="btn-pdf" onclick="downloadPDF()">📥 Export Schedule as PDF</button>
+    </div>
+</div>
+
+<script>
+    function toggleTransitionDay() {
+        let phase = document.getElementById("phase").value;
+        let div = document.getElementById("transition_div");
+        let label = document.getElementById("transition_label");
+        
+        if (phase == "1") {
+            div.style.display = "none";
+        } else {
+            div.style.display = "block";
+            if(phase == "2") label.innerText = "On which day will the walls be built? (e.g., 5)";
+            if(phase == "3") label.innerText = "On which day will the concrete be covered? (e.g., 2)";
+        }
+    }
+
+    let tempChartInstance = null;
+    let evapChartInstance = null;
+
+    function runSimulation() {
+        document.getElementById("results_section").style.display = "block";
+
+        let V = parseFloat(document.getElementById("vol").value);
+        let A = parseFloat(document.getElementById("area").value);
+        let v_kmh_input = parseFloat(document.getElementById("wind").value);
+        let humidity = parseFloat(document.getElementById("humidity").value) / 100;
+        let phase = parseInt(document.getElementById("phase").value);
+        let t_day = parseInt(document.getElementById("t_day").value);
+
+        let rho = 2400;
+        let cp = 1000;
+        let T_ambient = 30;
+        let h = 1;
+        let t_end = 240; 
+        let N = t_end / h;
+
+        let time_array = [];
+        let T = [];
+        let E_array = [];
+
+        T[0] = 65; 
+        time_array[0] = 0;
+
+        for (let i = 0; i < N; i++) {
+            let current_day = Math.floor(i / 24) + 1;
+            let v_kmh_current = v_kmh_input;
+            let hc_mult = 1.0;
+
+            if (phase == 2 && current_day >= t_day) {
+                v_kmh_current = v_kmh_input * 0.3; 
+            } else if (phase == 3 && current_day >= t_day) {
+                hc_mult = 0.3; 
+            }
+
+            let v_current = v_kmh_current / 3.6;
+            let h_c_current = (5.6 + 4.0 * v_current) * hc_mult;
+            let k_current = (h_c_current * A * 3600) / (rho * cp * V);
+
+            let f = -k_current * (T[i] - T_ambient);
+            T[i+1] = T[i] + h * f;
+            time_array[i+1] = i + 1;
+        }
+
+        for (let i = 0; i <= N; i++) {
+            let current_day = Math.floor(i / 24) + 1;
+            let v_kmh_current = v_kmh_input;
+            let E_mult = 1.0;
+
+            if (phase == 2 && current_day >= t_day) {
+                v_kmh_current = v_kmh_input * 0.3;
+            } else if (phase == 3 && current_day >= t_day) {
+                E_mult = 0.1;
+            }
+
+            let E_val = 5 * ( Math.pow(T[i] + 18, 2.5) - humidity * Math.pow(T_ambient + 18, 2.5) ) * (v_kmh_current + 4) * 1e-6;
+            E_val = E_val * E_mult;
+
+            if (E_val < 0) E_val = 0;
+            E_array[i] = E_val;
+        }
+
+        let logBox = document.getElementById("log_output");
+        logBox.innerHTML = "";
+
+        for (let i = 0; i <= N; i++) {
+            if (i % 8 === 0 && i < 240) {
+                let day = Math.floor(i / 24) + 1;
+                let hour_in_day = i % 24;
+                let t_str = T[i].toFixed(2);
+                let e_str = E_array[i].toFixed(2);
+                
+                let dayStr = day.toString().padStart(2, '0');
+                let hourStr = hour_in_day.toString().padStart(2, '0');
+
+                if (E_array[i] > 1.0) {
+                    logBox.innerHTML += `<span class="alert-danger">Day ${dayStr} - Hour ${hourStr}: Temp ${t_str} °C | Evap: ${e_str} kg/m² 🚨 High Risk!</span><br>`;
+                } else {
+                    logBox.innerHTML += `<span class="alert-safe">Day ${dayStr} - Hour ${hourStr}: Temp ${t_str} °C | Evap: ${e_str} kg/m² ✅ Stable.</span><br>`;
+                }
+            }
+        }
+
+        drawCharts(time_array, T, E_array);
+    }
+
+    function drawCharts(labels, tempData, evapData) {
+        if (tempChartInstance) tempChartInstance.destroy();
+        if (evapChartInstance) evapChartInstance.destroy();
+
+        const ctxTemp = document.getElementById('tempChart').getContext('2d');
+        tempChartInstance = new Chart(ctxTemp, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Concrete Temperature (°C)',
+                    data: tempData,
+                    borderColor: 'rgba(54, 162, 235, 1)',
+                    backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                    borderWidth: 2,
+                    fill: true,
+                    pointRadius: 0
+                }]
+            },
+            options: { responsive: true, plugins: { title: { display: true, text: 'Cooling Curve' } } }
+        });
+
+        const ctxEvap = document.getElementById('evapChart').getContext('2d');
+        evapChartInstance = new Chart(ctxEvap, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Evaporation Rate (kg/m²/hr)',
+                    data: evapData,
+                    borderColor: 'rgba(255, 99, 132, 1)',
+                    backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                    borderWidth: 2,
+                    fill: true,
+                    pointRadius: 0
+                }]
+            },
+            options: { responsive: true, plugins: { title: { display: true, text: 'Water Evaporation Rate (ACI 305R)' } } }
+        });
+    }
+
+    function downloadPDF() {
+        const element = document.getElementById('pdf_container');
+        const logBox = document.getElementById('log_output');
+
+        // الخطوة الذكية: نفتح الصندوق بالكامل قبل لا نحوله PDF
+        logBox.style.height = 'auto';
+        logBox.style.overflowY = 'visible';
+
+        const opt = {
+            margin:       10,
+            filename:     'ProTrack_Curing_Schedule.pdf',
+            image:        { type: 'jpeg', quality: 0.98 },
+            html2canvas:  { scale: 2, scrollY: 0 },
+            jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+
+        // إنشاء الـ PDF
+        html2pdf().set(opt).from(element).save().then(() => {
+            // نرجع الصندوق مثل ما كان (بي سكرول) بعد ما يخلص تحميل الـ PDF
+            logBox.style.height = '300px';
+            logBox.style.overflowY = 'scroll';
+        });
+    }
+</script>
+
+</body>
+</html>
